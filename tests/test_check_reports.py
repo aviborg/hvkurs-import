@@ -2,12 +2,13 @@ import json
 import shutil
 import subprocess
 import unittest
-from scripts.catalog.common import SITE_ROOT
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from scripts import check_reports
+from scripts.catalog.common import SITE_ROOT, WORKSPACE
+from scripts.publication.github import cached
 from scripts.catalog.store import connection, initialize
 
 COURSE = dict(canonical_kurskod="ABC123", alternativa_kurskoder=["OLD1"], kursbenamning="Testkurs")
@@ -78,7 +79,10 @@ class CheckReportsTests(unittest.TestCase):
           console.log(JSON.stringify(["sessions", "general"].map(kind =>
             issueFor(cleanReport({...report, kind}), "https://example.test/").body)));
         })"""
-        module = (SITE_ROOT / "site/issue.js").as_uri()
+        cache = WORKSPACE / ".cache/hvkurs"
+        if not SITE_ROOT and not (cache / "current.json").exists():
+            self.skipTest("Run python -m scripts.catalog fetch for website compatibility tests")
+        module = ((SITE_ROOT or cached(cache)) / "site/issue.js").as_uri()
         result = subprocess.run(["node", "-e", script, module], capture_output=True, encoding="utf-8", check=True)
         session, general = map(check_reports.parse, json.loads(result.stdout))
         self.assertEqual(session, dict(key="SES-1", field="Datum", comment="Rad 1\n\n```\nRad 2",

@@ -7,11 +7,10 @@ and [troubleshooting](IMPLEMENTATION.md#troubleshooting).
 
 ## Set up once
 
-Keep the two checkouts side by side as `hvkurs` and `hvkurs-import`.
-Use the website revision that includes `hvkurs_public`. The requirements
-install that package in editable mode from `../hvkurs` so reviews use the
-same models and display rules as the site. Run these commands in PowerShell
-from `hvkurs-import` with Python 3.12.
+Clone only this repository. Run these commands in PowerShell from
+`hvkurs-import` with Python 3.12. The requirements install `hvkurs_public`
+from a pinned GitHub commit. To upgrade that package, update the commit
+in [public-requirements.txt](scripts/public-requirements.txt) and reinstall.
 
 ```powershell
 python -m venv venv
@@ -32,9 +31,23 @@ charges. The first run may download local model weights.
 
 ## Workspace and website
 
-By default, the importer keeps private work under this repository and reads
-the published catalog and preview assets from `../hvkurs`. Starting the server
-with a new workspace creates a new local database from published facts only.
+Leave `HVKURS_SITE` unset for GitHub mode. The importer downloads the
+three public JSON files and preview assets together from one commit on
+[website main](https://github.com/aviborg/hvkurs/tree/main). It checks
+for updates on startup and holds that snapshot for the running server.
+Restart to pick up a newer publication. To test access before opening a review,
+run these commands after configuring the workspace.
+
+```powershell
+python -m scripts.catalog fetch
+python -m scripts.validate
+```
+
+By default, private files live under the importer root. A new workspace
+starts with published facts only. Validated snapshots are cached under
+`.cache/hvkurs/` in the workspace. A connectivity failure uses the previous
+snapshot with a warning. Set `HVKURS_OFFLINE=1` to skip website requests
+after the first fetch. PDF processing can still call OpenAI.
 
 To use a sibling workspace, add the following line to `hvkurs-import/.env`.
 The directory should contain `.review`, `reports` and any original PDFs in `input`.
@@ -48,8 +61,9 @@ Normal startup can synchronize published changes. Keep a private backup and
 use only one review server per workspace. The importer loads `.env` from
 the importer project, independently of the workspace.
 
-For a different website location set `HVKURS_SITE` to its root and replace
-`../hvkurs` in the installation and preview instructions with that path.
+For local website development set `HVKURS_SITE=../hvkurs` in `.env` to
+read that checkout directly. To use its Python code too, run
+`python -m pip install -e ../hvkurs` after installing the requirements.
 Relative paths resolve from the importer root. Shell variables take precedence
 over `.env`. Restart the importer after editing the file.
 
@@ -77,9 +91,8 @@ runs the current extractor again and makes fresh AI requests.
 
 ## Preview the published site
 
-Follow the [website instructions](https://github.com/aviborg/hvkurs#build-and-preview)
-in the website checkout. The review server also serves a local preview using
-the website assets and the private review database.
+Open the [public website](https://aviborg.github.io/hvkurs/). The review
+server uses the website assets with the local database for its preview.
 
 ## Audit and publish
 
@@ -94,29 +107,29 @@ python -m scripts.catalog audit --serve
 Stage all three files and [preview the proposed publication](http://127.0.0.1:8000/).
 
 ```powershell
-$export = python -m scripts.catalog export | ConvertFrom-Json
-if ($LASTEXITCODE -ne 0 -or !$export.directory) { throw "Export failed" }
-$staged = $export.directory
-Push-Location ../hvkurs
-python -m scripts.build_site --data-dir $staged --output "$staged/site"
-Pop-Location
-python -m http.server 8000 --bind 127.0.0.1 --directory "$staged/site"
+python -m scripts.catalog export
+python -m scripts.catalog preview
 ```
 
-After reviewing the staged preview, stop the server. Check that the local
-website checkout is on the intended branch. Only the following explicit
-publish command replaces the local website catalog with the staged files.
+Stop the preview with Ctrl+C. Export and preview stay local. For a GitHub
+submission, provide `GH_TOKEN` or `GITHUB_TOKEN` with Contents and Pull requests
+write access on `aviborg/hvkurs`. Run the following only when ready to submit.
 
 ```powershell
-python -m scripts.catalog publish
-python -m scripts.validate
-git -C ../hvkurs diff --stat -- data
+python -m scripts.catalog pr
 ```
 
-Review the changes to all three JSON files together. Commit them in the
-website repository and open a pull request there. Publication does not
-commit, push or create a pull request. Never commit PDFs, private workspace
-files, reports or credentials.
+This checks the revision, file hashes and published baseline, then pushes
+only the three staged JSON files to a new branch and opens a pull request.
+Review and merge it on GitHub. Restart the review server after merge to
+synchronize. If the catalog changed, resolve conflicts and export again.
+Only use `pr --replace` for an intentional full replacement from an empty workspace.
+
+In local checkout mode, use `python -m scripts.catalog publish` instead.
+It replaces the three local website files after validation. Inspect the diff,
+commit and open a pull request from that checkout yourself.
+
+Keep PDFs, review files, staging reports and credentials private.
 
 ## Tests
 

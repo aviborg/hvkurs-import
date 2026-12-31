@@ -529,9 +529,10 @@ Do not use a slash, pipe or plus sign in free text as proof of a relationship.
 ## Local storage
 
 Private paths are relative to the [workspace](README.md#workspace-and-website).
-All references to `data/`, `_site/`, the site builder, Pages and pruning refer
-to the website checkout. Run build and pruning commands there.
-
+In GitHub mode [the downloader](scripts/publication/github.py) caches
+validated public files under `.cache/hvkurs/<commit>/`. The current snapshot
+changes only after all assets are present and the catalog passes validation.
+With `HVKURS_SITE`, the importer reads the specified website checkout.
 
 | Location | Contents | How to update it |
 | --- | --- | --- |
@@ -541,8 +542,8 @@ to the website checkout. Run build and pruning commands there.
 | `.review/v2/embeddings.sqlite3` | Rebuildable vectors for semantic matching | Populated during search |
 | `.review/v2/backups/` | Database copies with matching JSON manifests | Created after a completed revision |
 | `reports/v2/` | Staged files and private reports | Run `python -m scripts.catalog export` |
-| [data/courses.json](https://github.com/aviborg/hvkurs/blob/main/data/courses.json), [data/sessions.json](https://github.com/aviborg/hvkurs/blob/main/data/sessions.json), [data/relationships.json](https://github.com/aviborg/hvkurs/blob/main/data/relationships.json) | Published courses, variants, prerequisites and sessions | Run `python -m scripts.catalog publish` after checking the preview |
-| `_site/` | Generated website | Run `python -m scripts.build_site` |
+| [data/courses.json](https://github.com/aviborg/hvkurs/blob/main/data/courses.json), [data/sessions.json](https://github.com/aviborg/hvkurs/blob/main/data/sessions.json), [data/relationships.json](https://github.com/aviborg/hvkurs/blob/main/data/relationships.json) | Published courses, variants, prerequisites and sessions | Open a website pull request after checking the preview |
+| `_site/` | Generated website | Run `python -m scripts.build_site` in the website checkout |
 
 Under `.review/v2/extraction/<version>/.cache/`, `catalog/<pdf-hash>.md`
 contains the full Markdown. The `syllabuses/<pdf-hash>/` directory contains
@@ -584,13 +585,11 @@ local PDF history, so **Granskade dokument** is empty until you complete a
 local review. Check **Granskad katalog** to see the imported records.
 
 1. On the first computer, finish the review, [export, preview and publish](README.md#audit-and-publish).
-   In the website checkout, commit and push **all three** files in `data/` together. Staging
-   under `reports/v2/` alone does not update the files in Git.
-2. Clone both repositories on the next computer, pull that website commit, install the importer dependencies
-   and configure the API key locally. Run `python -m scripts.review_server`.
-   Check the preview and upload the next PDF. Earlier PDFs are unnecessary.
-3. Before continuing on the first computer, pull the updated catalog and start
-   the server normally. Each checkout keeps its own SQLite database.
+   Merge the website pull request before continuing elsewhere.
+2. On the next computer, clone the importer, install its dependencies and configure
+   the API key. Start `python -m scripts.review_server` and check the preview.
+3. Restart the server to pick up later merges. In local checkout mode, pull
+   the website changes before restarting.
 
 The server compares changes on disk with your local work and the last shared
 version. Independent changes merge on startup. If both sides changed the same
@@ -601,8 +600,8 @@ document is open, finish or close the draft first. A refresh shows pending
 changes if the files changed while the server was running.
 
 Export and publication stop if the on-disk files changed since synchronization.
-The server reads the local checkout. It never fetches new commits from GitHub.
-Resolve Git conflicts and keep the three JSON files consistent before restarting.
+GitHub mode checks main at startup and keeps a fixed snapshot until restart.
+Local mode uses the checkout directly.
 Only published facts travel between machines. Source excerpts, PDFs, drafts,
 review history and private error reports stay local.
 
@@ -618,10 +617,10 @@ flowchart TD
     Review --> DB
     Decision -->|Yes| Guard[Check revision and file hashes]
     Guard --> Files[Courses, relationships and sessions in data/]
-    Files --> Git[Commit all three files and push to main]
+    Files --> Git[Submit all three files in a pull request]
     Git --> Actions[Validate and build in GitHub Actions]
     Actions --> Pages[GitHub Pages]
-    Files --> Clone[Baseline for another checkout]
+    Git --> Clone[Baseline for another checkout]
 ```
 
 Follow the [publication commands](README.md#audit-and-publish). The
@@ -637,11 +636,12 @@ differences from the previous staging run.
 | `python -m scripts.catalog export` | Stages files and a manifest in `reports/v2/`. |
 | `python -m scripts.catalog publish` | Checks the revision and hashes, saves the previous catalog under `reports/v2/before-publish/` and replaces the local files in `data/`. |
 | `python -m scripts.validate` | Reads and validates the published catalog. |
-| `python -m scripts.build_site` | Builds `_site/` from `data/` by default. Use `--data-dir` and `--output` to preview a staged export. |
+| `python -m scripts.catalog preview` | Serves staged records and public assets at localhost on port 8000. |
+| `python -m scripts.catalog pr` | Submits a checked export as a GitHub pull request. |
 
 A newer review requires another export. If the published files have changed,
 synchronize first. Resolve unexpected edits in the staged files before
-exporting again. Publication leaves Git operations to the maintainer.
+exporting again. Only local checkout mode requires manual Git operations.
 The [Pages workflow](https://github.com/aviborg/hvkurs/blob/main/.github/workflows/pages.yml) builds from the three
 committed arrays. It requires no private review workspace.
 
@@ -720,7 +720,7 @@ cases against the PDF.
 | A syllabus ends mid-sentence | Compare the PDF pane, the full Markdown and the individual syllabus file. If the words appear only in the PDF, investigate layout extraction. If both files contain them, check the structured proposal and the chosen review values. |
 | A new session appears as a duplicate | Compare the audience, registration code and each period. A shared course name or one matching weekend is insufficient to identify a registration. |
 | Semantic search is unavailable | Check that the virtual environment has the requirements installed and can download the model on first use. Check whether `HVKURS_EMBED_MODEL=off` is set. |
-| The public preview looks stale | Check which directory the web server serves. `_site/` uses the last site build. `reports/v2/site/` uses the last staged preview. Rebuild the relevant directory and reload the browser. |
+| The public preview looks stale | Restart the review server for the latest website. For staged records, export again and restart `scripts.catalog preview`. |
 | The browser blocks a script opened via `file://` | Use the [local HTTP preview](README.md#preview-the-published-site). |
 | Export or publication stops after a Git pull | Finish or close the draft, restart the review server, resolve synchronization conflicts, then export and preview again. |
 
@@ -741,10 +741,10 @@ Compare against the previous run after review
 so previous decisions do not influence the new extraction. Keep the
 published files unchanged until you have verified the new catalog.
 If the run intentionally replaces an existing catalog, its first publication
-requires `python -m scripts.catalog publish --replace` after export and preview.
+requires `python -m scripts.catalog pr --replace` (local mode uses `publish --replace`) after export and preview.
 This replaces the entire previous catalog, even if you reviewed only a few PDFs.
 It cannot bypass a change to the files since synchronization. Use ordinary
-`publish` on subsequent runs and on the second computer.
+`pr` or local `publish` on subsequent runs and on the second computer.
 
 ## Regression tests
 

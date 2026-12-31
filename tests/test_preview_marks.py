@@ -90,6 +90,11 @@ class PreviewMarks(unittest.TestCase):
             self.assertNotIn("Ny text",(folder/name).read_text(encoding="utf-8"))
 
     def test_local_controls_and_same_origin_writes(self):
+        assets = self.root / "site"
+        assets.mkdir()
+        for name in ASSETS:
+            (assets / name).write_text("<head></head>", encoding="utf-8")
+        self.enterContext(patch("scripts.review_server.website", return_value=self.root))
         self.assertNotIn("marks.js",ASSETS)
         self.assertNotIn("marks.css",ASSETS)
         with ThreadingHTTPServer(("127.0.0.1",0),Handler) as server, patch.object(Handler,"log_message"):

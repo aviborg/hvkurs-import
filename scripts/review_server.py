@@ -12,7 +12,7 @@ from urllib.parse import urlsplit, unquote, parse_qs
 
 from hvkurs_public.catalog import ASSETS
 from scripts.review import preview_marks
-from scripts.catalog.common import ROOT, WORKSPACE, SITE_ROOT, published_dir
+from scripts.catalog.common import ROOT, WORKSPACE, website, published_dir
 from scripts.review.workspace import SQLiteReview
 
 
@@ -113,8 +113,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.respond(review.preview())
         if path == "/preview/marks":
             return self.respond(preview_marks.state(review))
-        files = {"/preview/" + asset: SITE_ROOT / "site" / asset for asset in ASSETS}
-        files["/preview/"] = SITE_ROOT / "site/index.html"
+        files = {"/preview/" + asset: website() / "site" / asset for asset in ASSETS}
+        files["/preview/"] = website() / "site/index.html"
         files["/preview/marks.js"] = ROOT / "review/marks.js"
         files["/preview/marks.css"] = ROOT / "review/marks.css"
         files.update({"/": ROOT / "review/index.html", "/review.js": ROOT / "review/review.js",

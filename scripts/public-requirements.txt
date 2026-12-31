@@ -1,0 +1,4 @@
+hvkurs-public @ https://codeload.github.com/aviborg/hvkurs/zip/1352865b8e6b088f2163dd7409e72c82649ce1d1
+python-dotenv
+pypdfium2
+Pillow

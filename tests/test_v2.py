@@ -423,7 +423,7 @@ class ReviewRoundTrip(unittest.TestCase):
         data = site / "data"
         (site / "site").mkdir(parents=True)
         (site / "site/index.html").touch()
-        with patch.multiple("scripts.catalog.common", WORKSPACE=self.root, SITE_ROOT=site, DATA=data):
+        with patch.multiple("scripts.catalog.common", WORKSPACE=self.root, SITE_ROOT=site):
             with self.assertRaisesRegex(ValueError, "HVKURS_SITE"):
                 stage(self.root)
             for name in ("courses", "sessions", "relationships"):
@@ -438,6 +438,33 @@ class ReviewRoundTrip(unittest.TestCase):
             self.assertFalse((self.root / "data").exists())
             self.assertFalse((site / ".review").exists())
             self.assertFalse((site / "reports").exists())
+
+    def test_remote_pr_checks_export_without_marking_it_published(self):
+        from scripts.publication.exchange import pull_request
+
+        site = self.root / ("a" * 40)
+        (site / "site").mkdir(parents=True)
+        (site / "site/index.html").touch()
+        data = site / "data"
+        for name in ("courses", "sessions", "relationships"):
+            write_json(data / (name + ".json"), [])
+        with (patch.multiple("scripts.catalog.common", WORKSPACE=self.root, SITE_ROOT=None),
+              patch("scripts.catalog.common.remote_website", return_value=site),
+              patch.dict("os.environ", HVKURS_OFFLINE="0"),
+              patch("scripts.publication.github.submit") as submit):
+            self.review = SQLiteReview(self.root)
+            self.complete()
+            staged = Path(stage(self.root)["directory"])
+            pull_request(self.root)
+            sha, files = submit.call_args.args
+            self.assertEqual(sha, site.name)
+            self.assertEqual(len(files), 3)
+            self.assertEqual(read_public(data), ([], []))
+            self.assertEqual(read_public(staged), current(self.root)[1])
+            (staged / "courses.json").write_bytes(b"[]")
+            with self.assertRaisesRegex(ValueError, "staged"):
+                pull_request(self.root)
+            submit.assert_called_once()
 
     def test_staged_site_and_manual_edits(self):
         self.complete()

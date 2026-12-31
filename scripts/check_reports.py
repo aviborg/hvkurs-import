@@ -8,7 +8,7 @@ from pathlib import Path
 from tempfile import mkdtemp
 from urllib.request import Request, urlopen
 
-from scripts.catalog.common import DATA, WORKSPACE, file_hash, normalize_code
+from scripts.catalog.common import published_dir, WORKSPACE, file_hash, normalize_code
 from hvkurs_public.catalog import read_catalog, site_catalog
 from scripts.catalog.store import connection, load_public
 
@@ -179,7 +179,7 @@ def main():
             result = sources.search(args.find)
         else:
             issues = fetch_issues(args.numbers)
-            published = read_catalog(DATA)
+            published = read_catalog(published_dir(WORKSPACE))
             result = dict(notice=NOTICE, reports=[check(issue, published, sources) for issue in issues])
     except (OSError, ValueError, sqlite3.Error) as exc:
         parser.exit(1, f"{exc}\n")

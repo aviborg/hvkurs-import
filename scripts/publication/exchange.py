@@ -1,9 +1,11 @@
 """Stage one revision, publish its validated catalog locally and preview CSV edits."""
 import csv
 import json
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from scripts.catalog import common
 from scripts.catalog.common import PUBLIC_FILES as FILES, RELATIONSHIPS, published_dir, data_lock, file_hash, write_json
 from scripts.catalog.rules import course_group
 from hvkurs_public.contracts import Session, validate
@@ -27,7 +29,7 @@ def current(root):
         db.execute("BEGIN")
         record = db.execute("SELECT rev,digest FROM revision ORDER BY rev DESC LIMIT 1").fetchone()
         if not record:
-            raise ValueError("Granska minst ett dokument först.")
+            raise ValueError("Granska minst ett dokument fÃ¶rst.")
         courses, sessions = load_public(db, record["rev"])
         for course in courses:
             course.kursgrupp = course_group(course.varianter[0].kurskod, course.kursbenamning, course.kursgrupp)
@@ -90,33 +92,59 @@ def stage(root):
                     preview={k:len(v) for k,v in preview.items()})
 
 
+def checked_export(root, folder, data, work, replace):
+    path = database(root)
+    manifest = json.loads((folder / "manifest.json").read_bytes())
+    revision, pair = current(root)
+    if any(manifest.get(k) != v for k, v in revision.items()):
+        raise ValueError("A newer review exists. Export and preview it first.")
+    if set(manifest["files"]) != set(FILES):
+        raise ValueError("Export the three catalog files before publishing.")
+    pair = join_courses(*split_courses(pair[0])), pair[1]
+    for name in FILES:
+        (work / name).write_bytes((folder / name).read_bytes())
+    if published_hashes(work) != manifest["files"] or read_public(work) != pair:
+        raise ValueError("The staged files do not match the reviewed catalog.")
+    existing = published_hashes(data)
+    if existing not in (manifest["published"],manifest["files"]):
+        raise ValueError("The published files changed since export. Synchronize before publishing.")
+    state = check_current(root,path)
+    if state["empty"] and state["digest"] and not replace:
+        raise ValueError("This workspace started empty. Check the preview and use --replace to replace the existing catalog.")
+    return revision, pair, existing, existing == manifest["files"]
+
+
+def pull_request(root, *, replace=False):
+    """Submit a reviewed export without marking it as published before merge."""
+    from scripts.publication.github import submit
+
+    if common.SITE_ROOT is not None or os.getenv("HVKURS_OFFLINE") == "1":
+        raise ValueError("The pr command requires online GitHub mode. Unset HVKURS_SITE and HVKURS_OFFLINE.")
+    folder, data = root / "reports/v2", published_dir(root)
+    if not (folder / "manifest.json").is_file():
+        raise ValueError("Run python -m scripts.catalog export first.")
+    with data_lock(database(root).parent), data_lock(folder), TemporaryDirectory() as temp:
+        work = Path(temp)
+        revision, _, _, unchanged = checked_export(root, folder, data, work, replace)
+        if unchanged:
+            return dict(revision=revision["rev"], changed=False)
+        files = {name: (work / name).read_bytes() for name in FILES}
+    return submit(data.parent.name, files)
+
+
 def publish(root, *, replace=False):
     """Only copy a staged revision to tracked files when explicitly requested."""
+    if root == common.WORKSPACE and common.SITE_ROOT is None:
+        raise ValueError("Use python -m scripts.catalog pr or set HVKURS_SITE for local publication.")
     folder, data = root / "reports/v2", published_dir(root)
     if not (folder / "manifest.json").is_file():
         raise ValueError("Run python -m scripts.catalog export first.")
     data.mkdir(exist_ok=True)
     path = database(root)
     with data_lock(path.parent), data_lock(folder), data_lock(data), TemporaryDirectory(dir=data) as temp:
-        manifest = json.loads((folder / "manifest.json").read_bytes())
-        revision, pair = current(root)
-        if any(manifest.get(k) != v for k, v in revision.items()):
-            raise ValueError("A newer review exists. Export and preview it first.")
         work = Path(temp)
-        if set(manifest["files"]) != set(FILES):
-            raise ValueError("Export the three catalog files before publishing.")
-        pair = join_courses(*split_courses(pair[0])), pair[1]
-        for name in FILES:
-            (work / name).write_bytes((folder / name).read_bytes())
-        if published_hashes(work) != manifest["files"] or read_public(work) != pair:
-            raise ValueError("The staged files do not match the reviewed catalog.")
-        existing = published_hashes(data)
-        if existing not in (manifest["published"],manifest["files"]):
-            raise ValueError("The published files changed since export. Synchronize before publishing.")
-        state = check_current(root,path)
-        if state["empty"] and state["digest"] and not replace:
-            raise ValueError("This workspace started empty. Check the preview and use publish --replace to replace the existing catalog.")
-        if existing == manifest["files"]:
+        revision, pair, existing, unchanged = checked_export(root, folder, data, work, replace)
+        if unchanged:
             with connection(path) as db:
                 remember(db,dict(digest=content_digest(read_files(root)),base=serialize(pair),empty=False))
             return dict(revision=revision["rev"], changed=False)
@@ -145,7 +173,7 @@ def publish(root, *, replace=False):
 def csv_rows(rev, pair):
     names = {s["session_id"]:s["kursbenamning"] for s in site_catalog(*pair)["sessions"]}
     for s in pair[1]:
-        dates = " | ".join(" – ".join([p.startdatum.datum if p.startdatum else "?",
+        dates = " | ".join(" â€“ ".join([p.startdatum.datum if p.startdatum else "?",
                                          p.slutdatum.datum if p.slutdatum else "?"])
                           if p.startdatum or p.slutdatum else p.period or p.benamning or "?" for p in s.delar)
         row = dict(revision=str(rev["rev"])+"-"+rev["digest"], id=s.id,

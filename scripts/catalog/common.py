@@ -2,6 +2,7 @@ import hashlib
 import json
 import os
 from contextlib import contextmanager
+from functools import cache
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -16,23 +17,35 @@ ROOT = Path(__file__).resolve().parents[2]
 def configured_paths(root):
     load_dotenv(root / ".env", encoding="utf-8-sig", override=False)
     workspace = root / (os.getenv("HVKURS_WORKSPACE") or ".")
-    website = root / (os.getenv("HVKURS_SITE") or "../hvkurs")
-    return workspace.resolve(), website.resolve()
+    website = os.getenv("HVKURS_SITE")
+    return workspace.resolve(), (root / website).resolve() if website else None
 
 
 WORKSPACE, SITE_ROOT = configured_paths(ROOT)
-DATA = SITE_ROOT / "data"
+
+
+@cache
+def remote_website():
+    """Pin one validated snapshot for the lifetime of a review process."""
+    from scripts.publication.github import snapshot
+    return snapshot(WORKSPACE / ".cache/hvkurs", offline=os.getenv("HVKURS_OFFLINE") == "1")
+
+
+def website():
+    return SITE_ROOT or remote_website()
 
 
 def published_dir(root):
     """The configured workspace publishes to the website. Other roots are self-contained."""
     if root != WORKSPACE:
         return root / "data"
-    if not (SITE_ROOT / "site/index.html").is_file() or not all(
-        (DATA / name).is_file() for name in PUBLIC_FILES
+    site = website()
+    data = site / "data"
+    if not (site / "site/index.html").is_file() or not all(
+        (data / name).is_file() for name in PUBLIC_FILES
     ):
-        raise ValueError(f"Expected a website checkout with all three catalog files at {SITE_ROOT}. Set HVKURS_SITE.")
-    return DATA
+        raise ValueError(f"Expected a website checkout with all three catalog files at {site}. Set HVKURS_SITE.")
+    return data
 
 
 def file_hash(path):

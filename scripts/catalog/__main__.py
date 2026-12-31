@@ -1,15 +1,17 @@
 """Audit, stage and publish reviewed catalog data or verify a backup."""
 import argparse
 import json
+import shutil
 import sqlite3
 import webbrowser
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from functools import partial
+from http.server import BaseHTTPRequestHandler, SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from scripts.catalog.common import ROOT, WORKSPACE
+from scripts.catalog.common import ROOT, WORKSPACE, website, published_dir, write_json
 from scripts.review.audit import findings, summary
-from scripts.publication.exchange import csv_export, csv_preview, publish, stage
+from scripts.publication.exchange import csv_export, csv_preview, publish, pull_request, stage
 from scripts.catalog.store import connection, database, latest, verify_backup
 
 
@@ -54,9 +56,32 @@ def serve(report, port, *, browser=True):
             pass
 
 
+def preview(folder, port):
+    """Serve only public assets and the staged display records on loopback."""
+    from hvkurs_public.catalog import ASSETS, read_catalog
+
+    site = website() / "site"
+    with TemporaryDirectory() as temp:
+        for name in ASSETS:
+            shutil.copyfile(site / name, Path(temp) / name)
+        write_json(Path(temp) / "catalog.json", read_catalog(folder))
+        handler = partial(SimpleHTTPRequestHandler, directory=temp)
+        with ThreadingHTTPServer(("127.0.0.1", port), handler) as server:
+            print(f"http://127.0.0.1:{server.server_port}/", flush=True)
+            try:
+                server.serve_forever()
+            except KeyboardInterrupt:
+                pass
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("fetch", help="Load and validate the published website snapshot")
+    preview_cmd = commands.add_parser("preview", help="Preview the staged export")
+    preview_cmd.add_argument("--port", type=int, default=8000)
+    pr = commands.add_parser("pr", help="Push staged catalog data to a new branch and open a GitHub pull request")
+    pr.add_argument("--replace", action="store_true", help="Confirm replacement from an --empty workspace")
     review = commands.add_parser("audit")
     review.add_argument("--serve", action="store_true")
     review.add_argument("--no-browser", action="store_true")
@@ -68,7 +93,13 @@ def main():
         commands.add_parser(cmd).add_argument("path", type=Path)
     args = parser.parse_args()
     try:
-        if args.command == "audit":
+        if args.command == "fetch":
+            result = dict(website=str(published_dir(WORKSPACE).parent))
+        elif args.command == "preview":
+            return preview(WORKSPACE / "reports/v2", args.port)
+        elif args.command == "pr":
+            result = pull_request(WORKSPACE, replace=args.replace)
+        elif args.command == "audit":
             result = audit(WORKSPACE)
             if args.serve:
                 return serve(result, args.port, browser=not args.no_browser)

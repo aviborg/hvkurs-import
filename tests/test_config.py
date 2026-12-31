@@ -13,7 +13,7 @@ class ConfigurationTest(unittest.TestCase):
         root = base / "hvkurs-import"
         root.mkdir()
         with patch.dict(os.environ, {}, clear=True):
-            self.assertEqual(configured_paths(root), (root, base / "hvkurs"))
+            self.assertEqual(configured_paths(root), (root, None))
             (root / ".env").write_text(
                 "HVKURS_WORKSPACE=../hvkurs-cache\nHVKURS_SITE=../website\n",
                 encoding="utf-8-sig",
