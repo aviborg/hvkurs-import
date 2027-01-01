@@ -112,6 +112,8 @@ class UploadWorkflow(ReviewActions):
     def plan_revision(self, base, item, package):
         """Replay later decisions without writing history or touching the active draft."""
         current = self.base()
+        package = dict(package)
+        package.pop("session_automation", None)
         if item.get("reextract"):
             # The comparison belongs to this draft, not to the next saved review.
             package = {**package, "items": [

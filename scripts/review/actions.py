@@ -16,6 +16,7 @@ from scripts.importer.extract import EvidenceIndex, page_text
 from scripts.review.notes import clean_note, clean_syllabus, note_flags
 from scripts.catalog.rules import chapter_pages, course_group, group_rule, normalize_approval, past_date, wording
 from scripts.review.sessions import refresh_sessions, review_directory, session_aliases
+from scripts.review.session_automation import approve_sessions
 from scripts.catalog.session_links import SessionLinks, course_title, printed_abbreviation, printed_code, schedule_courses
 from scripts.catalog.session_parts import combine_parts, part_bounds
 from scripts.catalog.syllabus import merge_syllabus
@@ -413,6 +414,7 @@ class ReviewActions:
                 raise ValueError("Inga dokument i kön.")
             path = self.package_path(item, base)
             action = request["action"]
+            relink = False
             if action == "prepare" and not package:
                 return self.prepare(item, base, path)
             elif not package:
@@ -424,6 +426,7 @@ class ReviewActions:
                     raise ValueError("Urvalet innehåller poster som kräver enskild granskning.")
                 for pid in ids:
                     entry = allowed[pid]
+                    relink |= entry["kind"] == "courses"
                     row = entry["candidate"]
                     if entry["kind"] == "sessions" and row.get("delar"):
                         row = {**row, **part_bounds(Session.model_validate(row).delar)}
@@ -448,6 +451,7 @@ class ReviewActions:
                     classify_courses([entry], base)
                 else:
                     decision = request["decision"]
+                    relink = kind == "courses" or decision.get("alias") or entry.get("decision", {}).get("alias")
                     if decision["action"] not in {"accept", "reject", "later", "keep"}:
                         raise ValueError("Okänt beslut.")
                     if decision["action"] == "keep":
@@ -501,8 +505,20 @@ class ReviewActions:
                         if kind == "sessions" and record.startdatum:
                             row["ar"] = int(record.startdatum[:4])
                     entry["decision"] = decision
+                    entry.pop("auto_reason", None)
             else:
                 raise ValueError("Okänd åtgärd.")
             if action in {"bulk","save"}:
+                # Only recompute machine decisions in a newly prepared draft.
+                # A manual save removes auto_reason, including for deferred edits.
+                rerun = relink and package.get("session_automation")
+                if rerun:
+                    for session in package["items"]:
+                        if session["kind"] == "sessions" and session.get("auto_reason"):
+                            session.pop("auto_reason")
+                            session.pop("decision", None)
                 refresh_sessions(package["items"], base)
+                if rerun:
+                    previous = self.read_version(item["version"]) if item.get("reextract") else None
+                    approve_sessions(package["items"], base, self.earlier_reviews(item, base), previous)
             self.save_package(path, package)

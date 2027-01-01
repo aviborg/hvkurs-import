@@ -58,6 +58,13 @@ Om koderna på samma schemarad har varsin målgrupp inom parentes, behåll raden
 samlad med hela kodcellen och parenteserna ordagrant i raw_kurskod. Importören
 delar sedan upp tillfället per målgrupp. Det är inte alias eller en kombinerad
 kurs. Sjv betyder sjukvårdare och leg. ssk/läkare legitimerad sjuksköterska/läkare.
+Läs även övrigtkolumnen efter orten. Skilj en uppföljning från en ny omgång.
+Om källan uttryckligen anger uppföljning för samma anmälan, ta med både
+huvudtillfället och uppföljningen i delar. Bevara datum kommer som datum_raw.
+För en rad som hänvisar till en annan del, bevara delnummer och hänvisning
+så att separata anmälningar eller orter går att skilja åt. Gissa inte datum
+utifrån kurslängd. Skriv ut en angiven målgrupp även när den står i en rubrik
+som uttryckligen gäller raden. Härled aldrig målgrupp ur enbart kursnamnet.
 Skriv alla granskningskommentarer på svenska. Använd inga tidigare register,
 antagna alias eller matchningsregler som underlag för kommentarer. Nämn bara
 osäkerheter i källan. Skilj ett krav på en nivå från krav på alla nivåer i en
@@ -73,6 +80,14 @@ Om kursplanen uttryckligen omfattar flera delkurser med varsin kod, ange
 canonical_kurskod som "KOD1 | KOD2" och raw_kurskoder som separata koder.
 Använd aldrig | för alternativa eller äldre koder för samma kurs.
 Återge även förkunskapskravens ordalydelse i raw_text.
+Kontrollera varje kursplan mot rubrikerna före svaret. Läs även fortsättningen
+på nästa sida. Håll isär syfte, slutmål, delmål, innehåll och övrigt. Om en
+rubrik saknar text, kontrollera angränsande tabellceller innan fältet lämnas
+tomt. Skriv inte in text från nästa kursplan. Ta med alla uttryckliga
+befattningar i urvalet, även ställföreträdare (stf). Bevara specialiseringar.
+Skilj behörighet att söka en kurs från behörighet att tjänstgöra som instruktör.
+Bevara villkoren, vem som får behörighet och eventuella krav på förordnande.
+Flytta inte en behörighet till förkunskapskraven för den aktuella kursen.
 Ta med alla namngivna förkunskapskurser och fortsättningskurser, även utan kod.
 För kursreferenser, återge namnet och lämna kodfältet tomt när koden saknas.
 Skilj obligatoriska krav (AND) från alternativ (OR). Bevara villkor och övriga krav.

@@ -4,6 +4,8 @@ import sqlite3
 
 from scripts.catalog.common import fingerprint
 from scripts.review.uploads import UploadWorkflow
+from scripts.review.automation import approve_courses
+from scripts.review.session_automation import approve_sessions
 from scripts.review.direct_edits import correct, current_corrections, replay_edits
 from hvkurs_public.catalog import site_catalog
 from scripts.importer.reconcile import prepare
@@ -107,17 +109,18 @@ class SQLiteReview(UploadWorkflow):
         with connection(self.path) as db:
             db.execute("DELETE FROM workspace WHERE key='active.json'")
 
-    def prepare_package(self, item, pdf, pages, report, base):
-        prior = {}
+    def earlier_reviews(self, item, base):
         history = base.get("history", [])
         if item.get("reextract"):
             # A historical baseline omits the history list. Only earlier
             # documents were available at the time of this review.
             history = self.base()["history"][:len(base["reviewed"])]
-        reviewed = []
-        for step in history:
-            package = self.read_version(step["version"])
-            reviewed.append((step["name"], package))
+        return [(step["name"], self.read_version(step["version"])) for step in history]
+
+    def prepare_package(self, item, pdf, pages, report, base):
+        prior = {}
+        reviewed = self.earlier_reviews(item, base)
+        for _, package in reviewed:
             for entry in package["items"]:
                 decision = entry["decision"]
                 if decision["action"] != "accept":
@@ -134,15 +137,17 @@ class SQLiteReview(UploadWorkflow):
             if isinstance(value, dict):
                 value = {k:v for k,v in value.items() if k != "raw_text"}
             entry.setdefault("corrected", {})[field] = value
-        if not item.get("reextract"):
-            return prepare(self.folder, pdf, item["sha256"], pages, report, base, prior, history=reviewed)
-        previous = self.read_version(item["version"])
+        previous = self.read_version(item["version"]) if item.get("reextract") else None
         package = prepare(self.folder, pdf, item["sha256"], pages, report, base, prior,
-                          fresh_draft=item["draft"], history=reviewed)
-        if not package["items"]:
-            raise ValueError("Inga poster hittades. Den tidigare granskningen finns kvar.")
-        report("Jämför med förra granskningen av samma PDF")
-        compare_review(package, previous)
+                          fresh_draft=item["draft"] if previous else None, history=reviewed)
+        if previous:
+            if not package["items"]:
+                raise ValueError("Inga poster hittades. Den tidigare granskningen finns kvar.")
+            report("Jämför med förra granskningen av samma PDF")
+            compare_review(package, previous)
+        approve_courses(package["items"], base, reviewed, previous)
+        approve_sessions(package["items"], base, reviewed, previous)
+        package["session_automation"] = True
         return package
 
     def publish_revision(self, current, updated, *, marks=None, synchronization=None):

@@ -391,9 +391,12 @@ function render() {
   const items=state.package?.items || [];
   const count=items.filter(done).length;
   const syllabuses=items.filter(i=>i.kind==="courses").length;
+  const automatic=items.filter(i=>i.kind==="courses" && done(i) && (i.auto_reason || i.reused)).length;
+  const automaticSessions=items.filter(i=>i.kind==="sessions" && done(i) && (i.auto_reason || i.reused)).length;
   const pendingConflicts=items.filter(i=>!done(i) && conflicts(i).length).length;
   const unavailable=items.filter(i=>!done(i) && i.advice?.unavailable).length;
   $("progress").textContent=state.package?[count+" av "+items.length+" granskade",syllabuses+" kursplaner", (items.length-syllabuses)+" kurstillfällen",items.filter(i=>flags(i).length).length+" med markeringar",
+    automatic && automatic+" automatiskt godkända kursplaner",automaticSessions && automaticSessions+" automatiskt godkända kurstillfällen",
     pendingConflicts && "Motsägelser att granska "+pendingConflicts,unavailable && "Utan AI-svar "+unavailable,state.package.origin].filter(Boolean).join(" · "):
     current?"Inläsningen är inte klar.":"Välj en PDF från datorn eller öppna ett granskat dokument igen.";
   $("meter").max=items.length||1;
@@ -493,7 +496,7 @@ function renderItems() {
       request("bulk",{ids:clean.map(item=>item.id)});
     }
   };
-  const current=items.find(i=>i.id===selected) || items[0];
+  const current=items.find(i=>i.id===selected) || items.find(i=>!done(i)) || items[0];
   selected=current?.id;
   const list=$("items");
   list.replaceChildren();
@@ -508,7 +511,8 @@ function renderItems() {
     const session=item.kind==="sessions";
     const kind=session?"Kurstillfälle":"Kursplan";
     const status=partOffer(item)?"Kan slås ihop":statusText[item.decision?.action] || (conflicts(item).length?"Motsägelse":item.matches.length?"Jämför":"");
-    const caption=item.reused && ["keep","accept"].includes(item.decision?.action)?"Återanvänd · "+kind:
+    const caption=item.auto_reason?"Automatiskt godkänd · "+item.auto_reason:
+      item.reused && ["keep","accept"].includes(item.decision?.action)?"Återanvänd · "+kind:
       item.changed_sections && !item.decision?"Ändrade avsnitt":!item.decision && item.category?categories[item.category]:
       status?kind+" · "+status:session?"Nytt kurstillfälle":"Ny kursplan";
     b.append(el("small",[caption,row.canonical_kurskod || item.audience?.code || row.raw_kurskod,row.startdatum,item.page && "s. "+item.page].filter(Boolean).join(" · ")),
