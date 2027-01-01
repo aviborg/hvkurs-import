@@ -1,0 +1,6 @@
+-r public-requirements.txt
+transformers>=4.41
+numpy
+torch
+docling
+openai
