@@ -49,6 +49,25 @@ class Incremental(unittest.TestCase):
         self.assertNotIn("decision", other)
         self.assertTrue(other["flags"])
 
+    @patch("scripts.importer.incremental.forms_from_pdf", return_value={1: TEXT})
+    def test_reconstructed_form_requires_matching_review_evidence(self, forms):
+        from scripts.catalog.common import file_hash
+        previous = self.history[0][1]
+        previous.pop("units")
+        pdf = self.root / "fixture.pdf"
+        pdf.write_bytes(b"fixture")
+        previous["sha256"] = file_hash(pdf)
+        destination = self.root / "pdf" / previous["sha256"] / "a.pdf"
+        destination.parent.mkdir(parents=True)
+        pdf.rename(destination)
+        for excerpt, approved in [(CODE, False), ("Ledarkurs " + CODE, True)]:
+            previous["items"][0]["excerpt"] = excerpt
+            plan = Plan(self.root, self.base, self.history)
+            _, result = plan.plan(TEXT, {1: TEXT})
+            item = dict(kind="courses", candidate=ROW, matches=[CODE], flags={})
+            plan.annotate([item], result)
+            self.assertEqual("decision" in item, approved)
+
     @patch("scripts.importer.extract.ask")
     def test_short_patch_cannot_overwrite_other_fields(self, ask):
         ask.return_value = Records(courses=[Course.model_validate(dict(ROW,syfte="Fel",ovrigt="Ny text."))],

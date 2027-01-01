@@ -89,9 +89,9 @@ flowchart TD
     Unit[Recognized syllabus] --> Eligible{Unique code and current approved record?}
     Eligible -->|No| Full[Read the complete syllabus]
     Eligible -->|Yes| Same{Same chapter and section fingerprints?}
-    Same -->|Yes| Proof{Fingerprint saved with the review?}
+    Same -->|Yes| Proof{Saved fingerprint or verified reconstruction?}
     Proof -->|Yes| Check{Unique match with no conflicts or flags?}
-    Proof -->|Reconstructed| Confirm[Require human confirmation]
+    Proof -->|No| Confirm[Require human confirmation]
     Check -->|Yes| Keep[Preselect the existing record in the draft]
     Check -->|No| Confirm
     Same -->|No| Safe{Only independent sections changed?}
@@ -118,8 +118,67 @@ with one period of an existing registration can still help find it.
 The review page shows **Återanvänd** and **Ändrade avsnitt**. A preselected
 decision remains editable until the document is finished. Previously reviewed
 PDFs without recorded fingerprints can provide reconstructed source text.
-An identical reconstructed source still needs confirmation because the old
-extraction or review may have missed something.
+Reconstructed forms require a verified original PDF hash, a matching page
+and a saved excerpt containing the form title and code before automatic reuse.
+
+### Automatic course approval
+
+When preparing a new draft, the importer checks new courses and exact-code
+updates against source evidence, earlier reviews and the current catalog.
+It can resolve unique course references, deputy roles and abbreviated dates
+with corroborating evidence. It leaves ambiguous identities, unresolved
+warnings and unsupported changes for review. A previous correction can be
+kept when a later PDF repeats the proposal and the catalog still agrees
+with the approved values.
+
+**Automatiskt godkänd** indicates a saved draft decision. You can edit it
+before finishing. The list opens on an unresolved item when available.
+The course rules do not approve sessions or finish the document.
+
+Run `python -m scripts.review.evaluate_courses` for a read-only comparison
+with completed reviews. It uses saved proposals and historical baselines
+from the current revision. It never opens a draft or calls the extraction
+model. The `first_import` result withholds the document's decisions and uses
+only earlier documents as history. The `identical_repeat` result tests
+reuse with the same proposals and their completed review available.
+Neither measures fresh extraction quality. Changes to the prompt, missing
+courses, and new PDFs need separate evaluation.
+
+The manual rate counts every course without an automatic acceptance or
+decision to keep an existing course. The error rate counts disagreements
+per automatically approved course, comparing action, target, effective
+syllabus values after filling omissions, and review choices. Multiple
+differences on one course count once. Sessions are excluded. Both limits
+(3% manual and 1.5% error) must pass before rounding.
+
+### Automatic session approval
+
+The importer also checks sessions when preparing a draft. It compares
+printed codes, titles, audiences and dates with the course directory,
+previously reviewed labels and other rows in the schedule. A schedule-only
+session can be approved without a linked syllabus. An explicit **ESO**
+can remain undated. The importer leaves estimated date repairs, ambiguous
+parts and competing matches for review. A possible match to a session
+removed by a recorded publication sync also requires review.
+
+The header counts automatic course and session approvals separately.
+Saving a course or changing an alias in a newly prepared draft reruns
+the session checks. The importer preserves manual decisions and deferred
+edits. **Slutför dokument** still requires confirmation. When extracting
+the same PDF again, a previous unmarked acceptance can be reused if the
+proposal, source evidence and matching details still agree.
+
+Run `python -m scripts.review.evaluate_sessions` for read-only results by
+document and across the current history. The first import simulation
+rebuilds links without decisions from the current document. The
+`after_course_review` simulation supplies the document's completed
+course decisions while still withholding all of its session decisions.
+`identical_repeat` measures reuse of unchanged proposals. Every session
+without an unmarked automatic acceptance counts toward the 3% limit,
+including rejected rows. The 1.5% limit applies to disagreements among
+automatic acceptances. The comparison covers the target, alias choice and
+full session row, counting one error per session. The replay uses saved
+extraction results, so it cannot detect missing rows or validate a new PDF.
 
 ## Retrieval and AI comparison
 
@@ -306,7 +365,9 @@ Under **Granskade dokument**, choose how to revisit a completed review.
   identical PDF does the same. Use **Avvisade** or **Behållna befintliga**
   to find earlier decisions.
 - **Läs in på nytt** runs the current importer on the locally stored PDF.
-  This creates fresh Markdown and makes new AI extraction calls. Review the
+  This creates fresh Markdown and makes new AI extraction calls. Matching
+  proposals with unchanged evidence and warnings can reuse unmarked
+  approvals. Code promotions still need confirmation. Review the
   new proposals against the previous decisions for that PDF. Select **Använd
   granskat värde** to copy an earlier correction into the editor. Check the
   list of previous entries without a clear match before finishing.

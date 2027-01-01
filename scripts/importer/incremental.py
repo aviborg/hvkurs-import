@@ -163,6 +163,10 @@ class Plan:
                 self.prior.pop(code, None)
                 if (u and counts[code] == candidates[code] == 1 and item.get("page") == u["page"]
                         and eligible_row(item, self.catalog.get(code))):
+                    # Older reviews have no unit digest. The original PDF hash was
+                    # verified above. Also bind the saved excerpt to this exact form.
+                    if u.get("reconstructed") and code in (item.get("excerpt") or ""):
+                        u["verified_excerpt"] = code in u["text"] and u["title"] in item["excerpt"]
                     self.prior[code] = (name, u)
 
     def plan(self, text, forms):
@@ -190,6 +194,8 @@ class Plan:
                 continue
             info = dict(document=old[0], page=old[1]["page"], digest=u["digest"], reconstructed=old[1].get("reconstructed", False))
             if not patch:
+                if old[1].get("verified_excerpt"):
+                    info["verified_excerpt"] = True
                 meta["reuse"][code] = info
                 # Preserve the heading for any following new course.
                 if u["text"].startswith("# "):
@@ -237,7 +243,7 @@ class Plan:
                 continue
             item["reuse_source"] = document["reuse"][code]
             current = self.catalog[code]
-            if item["reuse_source"]["reconstructed"]:
+            if item["reuse_source"]["reconstructed"] and not item["reuse_source"].get("verified_excerpt"):
                 item["flags"]["kursbenamning"] = "Identisk PDF-text. Kontrollera tidigare granskning utan sparat fingeravtryck."
             elif (item["matches"] == [code] and not item["flags"] and not item.get("repeated_in_document")
                     and all(current.get(k) == v for k,v in item["candidate"].items()
